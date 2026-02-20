@@ -91,9 +91,7 @@ exports.verifyEmail = async (req, res) => {
   }
 };
 
-/**
- * LOGIN (password-based)
- */
+
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -104,6 +102,7 @@ exports.login = async (req, res) => {
 
     const user = await User.findOne({ email });
     if (!user) {
+      
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
@@ -113,6 +112,7 @@ exports.login = async (req, res) => {
 
     const isMatch = await user.matchPassword(password);
     if (!isMatch) {
+      
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
@@ -187,9 +187,7 @@ exports.resetPassword = async (req, res) => {
     const { email, otp, newPassword } = req.body;
 
     if (!email || !otp || !newPassword) {
-      return res
-        .status(400)
-        .json({ message: "Email, OTP, and new password are required" });
+      return res.status(400).json({ message: "Email, OTP, and new password are required" });
     }
 
     const user = await User.findOne({ email });
@@ -197,24 +195,25 @@ exports.resetPassword = async (req, res) => {
       return res.status(400).json({ message: "Invalid request" });
     }
 
-    if (user.otpExpires < Date.now()) {
-      return res.status(400).json({ message: "OTP expired" });
-    }
-
+    // Verify OTP
     const isOtpValid = await bcrypt.compare(otp, user.otp);
     if (!isOtpValid) {
       return res.status(401).json({ message: "Invalid OTP" });
     }
 
-    // set new password (will be hashed by pre-save hook)
-    user.password = newPassword;
+    // UPDATE LOGIC: Set the password and clear OTP fields
+    user.password = newPassword.trim();
     user.otp = undefined;
     user.otpExpires = undefined;
-    await user.save();
 
-    res.json({ message: "Password reset successful" });
+    // Save with 'majority' write concern to ensure it is committed
+    await user.save({ w: 'majority' }); 
+
+    // IMPORTANT: Add a tiny delay or ensure the response only sends after the write is confirmed
+    return res.status(200).json({ message: "Password reset successful" });
+    
   } catch (error) {
-    console.error(error);
+    console.error("Reset Password Error:", error);
     res.status(500).json({ message: "Server error" });
   }
 };
